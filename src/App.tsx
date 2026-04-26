@@ -23,9 +23,12 @@ import {
   LogOut,
   User as UserIcon,
   X,
-  Bell
+  Bell,
+  Download
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { 
   BarChart, 
   Bar, 
@@ -182,6 +185,96 @@ export default function App() {
     if ('Notification' in window) {
       Notification.requestPermission();
     }
+  };
+
+  const exportToPDF = (data: MonthData) => {
+    const doc = new jsPDF();
+    const monthNames = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+    const monthStr = monthNames[data.month];
+    
+    // Header
+    doc.setFontSize(22);
+    doc.setTextColor(74, 74, 53); // brand-primary
+    doc.text(`Balanço Kakeibo - ${monthStr} ${data.year}`, 14, 20);
+    
+    doc.setFontSize(12);
+    doc.setTextColor(100, 100, 100);
+    doc.text(`Gerado em: ${new Date().toLocaleDateString('pt-BR')}`, 14, 30);
+
+    const totalRevenue = data.revenues.reduce((acc, r) => acc + r.amount, 0);
+    const totalFixed = data.fixedExpenses.reduce((acc, f) => acc + f.amount, 0);
+    const totalDaily = data.dailyExpenses.reduce((acc, d) => acc + d.amount, 0);
+    const totalExpenses = totalFixed + totalDaily;
+    const balance = totalRevenue - totalExpenses;
+
+    // Summary Table
+    autoTable(doc, {
+      startY: 40,
+      head: [['Resumo Financeiro', 'Valor']],
+      body: [
+        ['Renda Total', `R$ ${totalRevenue.toFixed(2)}`],
+        ['Despesas Fixas', `R$ ${totalFixed.toFixed(2)}`],
+        ['Despesas Diárias', `R$ ${totalDaily.toFixed(2)}`],
+        ['Saldo Final', `R$ ${balance.toFixed(2)}`],
+        ['Meta de Economia', `R$ ${data.savingsGoal.toFixed(2)}`],
+      ],
+      theme: 'striped',
+      headStyles: { fillColor: [74, 74, 53] }
+    });
+
+    // Daily Expenses Table
+    if (data.dailyExpenses.length > 0) {
+      doc.text("Despesas Diárias", 14, (doc as any).lastAutoTable.finalY + 15);
+      autoTable(doc, {
+        startY: (doc as any).lastAutoTable.finalY + 20,
+        head: [['Data', 'Descrição', 'Categoria', 'Valor']],
+        body: data.dailyExpenses.map(e => [
+          new Date(e.date).toLocaleDateString('pt-BR'),
+          e.description,
+          e.category,
+          `R$ ${e.amount.toFixed(2)}`
+        ]),
+        theme: 'grid',
+        headStyles: { fillColor: [74, 74, 53] }
+      });
+    }
+
+    // Reflection & Feedback
+    if (data.reflection) {
+      const lastY = (doc as any).lastAutoTable.finalY || 40;
+      let finalY = lastY + 15;
+
+      if (finalY > 250) {
+        doc.addPage();
+        finalY = 20;
+      }
+
+      doc.setFontSize(14);
+      doc.setTextColor(74, 74, 53);
+      doc.text("Reflexão e Feedback do Mentor", 14, finalY);
+      
+      doc.setFontSize(10);
+      doc.setTextColor(50, 50, 50);
+      
+      let currentY = finalY + 10;
+      
+      if (data.reflection.mentorFeedback) {
+        doc.setFont("helvetica", "bolditalic");
+        doc.text("Feedback do Mentor:", 14, currentY);
+        doc.setFont("helvetica", "italic");
+        const feedbackLines = doc.splitTextToSize(`"${data.reflection.mentorFeedback}"`, 180);
+        doc.text(feedbackLines, 14, currentY + 5);
+        currentY += (feedbackLines.length * 5) + 10;
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.text("Sucessos e Aprendizados:", 14, currentY);
+      doc.setFont("helvetica", "normal");
+      const successLines = doc.splitTextToSize(data.reflection.successes || 'N/A', 180);
+      doc.text(successLines, 14, currentY + 5);
+    }
+
+    doc.save(`Kakeibo_${monthStr}_${data.year}.pdf`);
   };
 
   const handleFinishSetup = () => {
@@ -581,6 +674,14 @@ export default function App() {
                 <div className="text-center space-y-2">
                   <h2 className="font-serif text-3xl md:text-4xl italic mb-2 text-brand-primary">A Batalha Final</h2>
                   <p className="text-[10px] uppercase tracking-[0.2em] font-bold text-brand-muted">Resultados Reais vs. Planejado</p>
+                  
+                  <button 
+                    onClick={() => exportToPDF(state)}
+                    className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-brand-primary text-white rounded-full text-xs font-bold uppercase tracking-widest hover:bg-[#4a4a35] transition-all shadow-md group"
+                  >
+                    <Download className="w-4 h-4 group-hover:translate-y-0.5 transition-transform" /> 
+                    Baixar Relatório PDF
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-8 py-6 md:py-8 border-y border-organic-border">
@@ -725,6 +826,14 @@ export default function App() {
                   {["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"][selectedHistoryMonth.month]} {selectedHistoryMonth.year}
                 </h2>
                 <p className="text-[10px] uppercase tracking-widest font-bold text-brand-muted">Retrospectiva Detalhada</p>
+                
+                <button 
+                  onClick={() => exportToPDF(selectedHistoryMonth)}
+                  className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-white text-brand-primary border border-brand-primary rounded-full text-[10px] font-bold uppercase tracking-widest hover:bg-brand-primary hover:text-white transition-all shadow-sm group"
+                >
+                  <Download className="w-3 h-3 group-hover:translate-y-0.5 transition-transform" /> 
+                  Exportar PDF
+                </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
